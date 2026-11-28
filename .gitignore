@@ -1,0 +1,13 @@
+# Virtual environments & Python artifacts
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Large model checkpoints, datasets, and outputs
+outputs/
+*.gguf
+*.safetensors
+*.bin
+*.jsonl
+*.parquet

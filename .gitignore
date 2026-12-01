@@ -11,3 +11,6 @@ outputs/
 *.bin
 *.jsonl
 *.parquet
+
+Add-Content -Path .gitignore -Value "`nunsloth_compiled_cache/"
+unsloth_compiled_cache/

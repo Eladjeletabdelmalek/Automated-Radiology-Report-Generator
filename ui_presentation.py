@@ -60,7 +60,6 @@ def Barplot_models(model,title):
             "BERTScore",
             "ROUGE-L",
             "METEOR",
-            "S"
         ],
         vertical_spacing=0.16,
         horizontal_spacing=0.12
@@ -129,3 +128,24 @@ def Barplot_models(model,title):
 
 Barplot_models(zero_shot_per_sample, "Model Performance Comparison: Zero Shot")
 Barplot_models(fine_tuned_per_sample, "Model Performance Comparison: Fine-Tuned")
+
+
+models=[
+    {
+        "model_key": "qwen3.5-4b",
+        "stage_label": "finetuned_best",  
+        "ckpt_path": "outputs/Qwen3.5-4B_300steps/checkpoint-300",
+    },
+    {
+        "model_key": "medgemma-1.5-4b-it",
+        "stage_label": "ckpt_300_best",
+        "ckpt_path": "outputs/medgemma-1.5-4b-it_500steps/checkpoint-300",
+    },
+    {
+        "model_key": "ministral-3-3b",
+        "stage_label": "ckpt_300",
+        "ckpt_path": "outputs/Ministral-3-3B-Instruct-2512_350steps/checkpoint-300",
+    },
+]
+
+

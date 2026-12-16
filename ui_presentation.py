@@ -149,3 +149,26 @@ models=[
 ]
 
 
+metrics = ["bert", "rougeL", "meteor", "S"]
+
+summary = fine_tuned_per_sample.groupby("model")[metrics].mean().reset_index()
+
+fig = go.Figure()
+
+for _, row in summary.iterrows():
+    fig.add_trace(go.Scatterpolar(
+        r=[row[m] for m in metrics],
+        theta=metrics,
+        fill="toself",
+        name=row["model"]
+    ))
+
+fig.update_layout(
+    title="Overall Model Performance",
+    template="plotly_dark",
+    polar=dict(
+        radialaxis=dict(visible=True, range=[0, 1])
+    )
+)
+
+st.plotly_chart(fig, use_container_width=True)

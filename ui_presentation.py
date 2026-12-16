@@ -172,3 +172,56 @@ fig.update_layout(
 )
 
 st.plotly_chart(fig, use_container_width=True)
+
+
+def parallel_coordinates_plot(data, title):
+
+    metrics = ["bert", "rougeL", "meteor", "S"]
+
+    # Calculate average performance for each model
+    summary = (
+        data.groupby("model")[metrics]
+        .mean()
+        .reset_index()
+    )
+
+    # Create a numerical model identifier for coloring
+    summary["model_id"] = pd.Categorical(
+        summary["model"]
+    ).codes
+
+    fig = px.parallel_coordinates(
+        summary,
+        dimensions=metrics,
+        color="model_id",
+        labels={
+            "bert": "BERTScore",
+            "rougeL": "ROUGE-L",
+            "meteor": "METEOR",
+            "S": "S",
+            "model_id": "Model"
+        },
+        color_continuous_scale=px.colors.sequential.Blues,
+        title=title
+    )
+
+    fig.update_layout(
+        template="plotly_dark",
+        height=650,
+        font=dict(family="Inter", size=13),
+        paper_bgcolor="#0B1120",
+        margin=dict(l=80, r=80, t=100, b=60)
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+
+parallel_coordinates_plot(
+    fine_tuned_per_sample,
+    "Fine-Tuned LLM Performance Profiles"
+)
+
+parallel_coordinates_plot(
+    zero_shot_per_sample,
+    "Zero-Shot LLM Performance Profiles"
+)

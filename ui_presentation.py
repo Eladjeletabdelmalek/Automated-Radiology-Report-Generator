@@ -1,227 +1,146 @@
-import streamlit as st 
 import pandas as pd
-import plotly.express as px 
-from plotly.subplots import make_subplots
+import plotly.express as px
 import plotly.graph_objects as go
-import matplotlib.pyplot as plt
-import numpy as np 
+import streamlit as st
+
+st.set_page_config(page_title="Fine-tuning review", layout="wide")
+
+DIR = "outputs/benchmark"
+NAMES = {"bert": "BERTScore", "rougeL": "ROUGE-L", "meteor": "METEOR", "S": "S score"}
+ZERO, TUNED = "Zero-shot", "Fine-tuned"
+COLORS = {ZERO: "#94A3B8", TUNED: "#0EA5A4"}
 
 
-st.set_page_config(page_title="Data Analysis App", layout="wide")
-st.title("Fine Tuned Model Review")
-
-st.markdown(""" this is a simple result review of our Model benchmarking analysis""")
-
-### Reading Data 
-zero_shot=pd.read_csv("outputs/benchmark/zero_shot_metrics_summary.csv")
-fine_tuned=pd.read_csv("outputs/benchmark/new_metrics_summary.csv")
-zero_shot_per_sample=pd.read_csv("outputs/benchmark/zero_shot_metrics_per_sample.csv")
-fine_tuned_per_sample=pd.read_csv("outputs/benchmark/new_metrics_per_sample.csv")
-
-st.markdown("### Zero Shot Metrics Summary")
-st.dataframe(zero_shot)
-st.markdown("### Fine Tuned Metrics Summary")
-st.dataframe(fine_tuned)
-st.markdown("### Zero Shot Metrics Per Sample")
-st.dataframe(zero_shot_per_sample)
-st.markdown("### Fine Tuned Metrics Per Sample")
-st.dataframe(fine_tuned_per_sample)
+@st.cache_data
+def load(name):
+    return pd.read_csv(f"{DIR}/{name}.csv")
 
 
+try:
+    zs_summary = load("zero_shot_metrics_summary")
+    ft_summary = load("new_metrics_summary")
+    zs = load("zero_shot_metrics_per_sample")
+    ft = load("new_metrics_per_sample")
+except FileNotFoundError as e:
+    st.error(f"Missing file: {e.filename}. Run the app from the project root.")
+    st.stop()
 
-def Barplot_models(model,title):
-    metrics = ["bert", "rougeL", "meteor", "S"]
-    
-    # Combine both datasets
-    zero_shot_data = zero_shot_per_sample.copy()
-    fine_tuned_data = fine_tuned_per_sample.copy()
-    
-    zero_shot_data["stage"] = "zero_shot"
-    fine_tuned_data["stage"] = "fine_tuned"
-    
-    benchmark_data = pd.concat(
-        [zero_shot_data, fine_tuned_data],
-        ignore_index=True
-    )
-    
-    # Calculate average scores for each model and stage
-    summary = (
-        benchmark_data
-        .groupby(["model", "stage"])[metrics]
-        .mean()
-        .reset_index()
-    )
-    
-    # Create subplots
-    fig = make_subplots(
-        rows=2,
-        cols=2,
-        subplot_titles=[
-            "BERTScore",
-            "ROUGE-L",
-            "METEOR",
-        ],
-        vertical_spacing=0.16,
-        horizontal_spacing=0.12
-    )
-    
-    colors = {
-        "zero_shot": "#64748B",
-        "fine_tuned": "#38BDF8"
-    }
-    
-    positions = [
-        (1, 1), (1, 2),
-        (2, 1), (2, 2)
-    ]
-    
-    for metric, (row, col) in zip(metrics, positions):
-        for stage in ["zero_shot", "fine_tuned"]:
-    
-            data = summary[summary["stage"] == stage]
-    
-            fig.add_trace(
-                go.Bar(
-                    x=data["model"],
-                    y=data[metric],
-                    name=stage.replace("_", " ").title(),
-                    marker_color=colors[stage],
-                    showlegend=(metric == "bert"),
-                    hovertemplate=(
-                        "Model: %{x}<br>"
-                        f"{metric}: %{{y:.4f}}"
-                        "<extra></extra>"
-                    )
-                ),
-                row=row,
-                col=col
-            )
-    
-    fig.update_layout(
-        title=title,
-        template="plotly_dark",
-        barmode="group",
-        height=750,
-        font=dict(family="Inter", size=13),
-        paper_bgcolor="#0B1120",
-        plot_bgcolor="#111827",
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1
-        ),
-        margin=dict(l=60, r=40, t=110, b=70)
-    )
-    
-    fig.update_yaxes(
-        showgrid=True,
-        gridcolor="rgba(148,163,184,0.12)",
-        zeroline=False
-    )
-    
-    fig.update_xaxes(showgrid=False)
-    
-    # IMPORTANT: Streamlit rendering
-    st.plotly_chart(fig, use_container_width=True)
+metrics = [m for m in NAMES if m in zs.columns and m in ft.columns]
+common = sorted(set(zs["model"]) & set(ft["model"]))
+if not metrics or not common:
+    st.error("The two per-sample files share no metrics or no model names. Check their columns.")
+    st.stop()
 
-Barplot_models(zero_shot_per_sample, "Model Performance Comparison: Zero Shot")
-Barplot_models(fine_tuned_per_sample, "Model Performance Comparison: Fine-Tuned")
+with st.sidebar:
+    st.header("Filters")
+    models = st.multiselect("Models", common, default=common)
+    main = st.selectbox("Rank models by", metrics, format_func=NAMES.get,
+                        index=len(metrics) - 1)
+if not models:
+    st.info("Select at least one model.")
+    st.stop()
+
+data = pd.concat([zs.assign(stage=ZERO), ft.assign(stage=TUNED)], ignore_index=True)
+data = data[data["model"].isin(models)]
+means = data.groupby(["model", "stage"])[metrics].mean()
+before = means.xs(ZERO, level="stage")
+after = means.xs(TUNED, level="stage")
+delta = after - before
+order = after[main].sort_values(ascending=False).index.tolist()
+best = order[0]
 
 
-models=[
-    {
-        "model_key": "qwen3.5-4b",
-        "stage_label": "finetuned_best",  
-        "ckpt_path": "outputs/Qwen3.5-4B_300steps/checkpoint-300",
-    },
-    {
-        "model_key": "medgemma-1.5-4b-it",
-        "stage_label": "ckpt_300_best",
-        "ckpt_path": "outputs/medgemma-1.5-4b-it_500steps/checkpoint-300",
-    },
-    {
-        "model_key": "ministral-3-3b",
-        "stage_label": "ckpt_300",
-        "ckpt_path": "outputs/Ministral-3-3B-Instruct-2512_350steps/checkpoint-300",
-    },
-]
+def show(fig, height=420):
+    fig.update_layout(height=height, margin=dict(l=10, r=10, t=50, b=10),
+                      legend=dict(orientation="h", y=1.12, title=None))
+    st.plotly_chart(fig, width="stretch")
 
 
-metrics = ["bert", "rougeL", "meteor", "S"]
+# ---------- Headline ----------
+st.title(f"{best} leads after fine-tuning")
+st.caption(f"Ranked by mean {NAMES[main]}. Deltas compare each model with its own zero-shot run.")
 
-summary = fine_tuned_per_sample.groupby("model")[metrics].mean().reset_index()
+for col, m in zip(st.columns(len(metrics)), metrics):
+    col.metric(NAMES[m], f"{after.loc[best, m]:.3f}",
+               f"{delta.loc[best, m]:+.3f} vs zero-shot", border=True)
 
-fig = go.Figure()
+overview, gains, spread, samples, raw = st.tabs(
+    ["Before and after", "Gains", "Score spread", "Sample explorer", "Raw data"])
 
-for _, row in summary.iterrows():
-    fig.add_trace(go.Scatterpolar(
-        r=[row[m] for m in metrics],
-        theta=metrics,
-        fill="toself",
-        name=row["model"]
-    ))
+# ---------- Before and after: dumbbell per metric ----------
+with overview:
+    cols = st.columns(2)
+    for i, m in enumerate(metrics):
+        fig = go.Figure()
+        for model in order:
+            fig.add_scatter(x=[before.loc[model, m], after.loc[model, m]], y=[model, model],
+                            mode="lines", line=dict(color="#CBD5E1", width=4),
+                            showlegend=False, hoverinfo="skip")
+        for stage, table in ((ZERO, before), (TUNED, after)):
+            fig.add_scatter(x=table.loc[order, m], y=order, name=stage, mode="markers",
+                            marker=dict(size=15, color=COLORS[stage]),
+                            hovertemplate="%{y}: %{x:.4f}")
+        fig.update_layout(title=NAMES[m])
+        fig.update_yaxes(autorange="reversed")
+        with cols[i % 2]:
+            show(fig, 300)
 
-fig.update_layout(
-    title="Overall Model Performance",
-    template="plotly_dark",
-    polar=dict(
-        radialaxis=dict(visible=True, range=[0, 1])
-    )
-)
+    st.subheader("Leaderboard")
+    board = after.loc[order].rename(columns=NAMES)
+    st.dataframe(board.style.format("{:.4f}").highlight_max(color="#0EA5A455"), width="stretch")
 
-st.plotly_chart(fig, use_container_width=True)
+# ---------- Gains ----------
+with gains:
+    change = delta.loc[order].rename(columns=NAMES)
+    fig = px.imshow(change, text_auto="+.3f", aspect="auto",
+                    color_continuous_scale="RdBu", color_continuous_midpoint=0)
+    fig.update_layout(title="Absolute change from zero-shot (blue is better)")
+    show(fig, 130 + 70 * len(order))
+    st.markdown("Relative change (%)")
+    relative = (delta / before.where(before != 0) * 100).loc[order].rename(columns=NAMES)
+    st.dataframe(relative.style.format("{:+.1f}%", na_rep="n/a"), width="stretch")
 
+# ---------- Distributions ----------
+with spread:
+    m = st.radio("Metric", metrics, format_func=NAMES.get, horizontal=True, key="spread")
+    fig = px.box(data, x="model", y=m, color="stage", color_discrete_map=COLORS,
+                 category_orders={"model": order, "stage": [ZERO, TUNED]},
+                 labels={m: NAMES[m], "model": ""})
+    show(fig, 480)
+    st.caption("Means can hide failures. A long lower tail shows samples the model still gets wrong.")
 
-def parallel_coordinates_plot(data, title):
+# ---------- Per-sample comparison ----------
+with samples:
+    c1, c2 = st.columns(2)
+    model = c1.selectbox("Model", order)
+    m = c2.selectbox("Metric", metrics, format_func=NAMES.get, key="sample")
+    a = zs[zs["model"] == model].reset_index(drop=True)
+    b = ft[ft["model"] == model].reset_index(drop=True)
+    key = next((k for k in ("sample_id", "id", "image_id", "image", "index")
+                if k in a.columns and k in b.columns), None)
+    if key is None:
+        a, b, key = a.assign(row=a.index), b.assign(row=b.index), "row"
+        st.warning("No ID column found, so samples are paired by row order.")
+    pairs = a.merge(b, on=key, suffixes=(" (zero-shot)", " (fine-tuned)"))
+    pairs["change"] = pairs[f"{m} (fine-tuned)"] - pairs[f"{m} (zero-shot)"]
 
-    metrics = ["bert", "rougeL", "meteor", "S"]
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Improved", f"{(pairs['change'] > 0).mean():.0%}")
+    k2.metric("Worse", f"{(pairs['change'] < 0).mean():.0%}")
+    k3.metric("Samples compared", len(pairs))
 
-    # Calculate average performance for each model
-    summary = (
-        data.groupby("model")[metrics]
-        .mean()
-        .reset_index()
-    )
+    fig = px.scatter(pairs, x=f"{m} (zero-shot)", y=f"{m} (fine-tuned)", hover_data=[key],
+                     color="change", color_continuous_scale="RdBu", color_continuous_midpoint=0)
+    fig.add_shape(type="line", x0=0, y0=0, x1=1, y1=1, line=dict(dash="dot", color="#94A3B8"))
+    fig.update_layout(title="Points above the line improved")
+    show(fig, 500)
 
-    # Create a numerical model identifier for coloring
-    summary["model_id"] = pd.Categorical(
-        summary["model"]
-    ).codes
+    st.markdown("Biggest regressions")
+    st.dataframe(pairs.nsmallest(10, "change"), width="stretch", hide_index=True)
 
-    fig = px.parallel_coordinates(
-        summary,
-        dimensions=metrics,
-        color="model_id",
-        labels={
-            "bert": "BERTScore",
-            "rougeL": "ROUGE-L",
-            "meteor": "METEOR",
-            "S": "S",
-            "model_id": "Model"
-        },
-        color_continuous_scale=px.colors.sequential.Blues,
-        title=title
-    )
-
-    fig.update_layout(
-        template="plotly_dark",
-        height=650,
-        font=dict(family="Inter", size=13),
-        paper_bgcolor="#0B1120",
-        margin=dict(l=80, r=80, t=100, b=60)
-    )
-
-    st.plotly_chart(fig, use_container_width=True)
-
-
-parallel_coordinates_plot(
-    fine_tuned_per_sample,
-    "Fine-Tuned LLM Performance Profiles"
-)
-
-parallel_coordinates_plot(
-    zero_shot_per_sample,
-    "Zero-Shot LLM Performance Profiles"
-)
+# ---------- Raw ----------
+with raw:
+    for label, df in (("Zero-shot summary", zs_summary), ("Fine-tuned summary", ft_summary),
+                      ("Zero-shot per sample", zs), ("Fine-tuned per sample", ft)):
+        with st.expander(f"{label} ({len(df)} rows)"):
+            st.dataframe(df, width="stretch", hide_index=True)
